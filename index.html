@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reha Bviz - 卒中康复进程可视化系统</title>
+    <!-- 核心依赖 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        rehaCyan: '#00FFE5', // Logo极亮青色
+                        rehaBlack: '#231F20', // Logo极黑色
+                        bgGray: '#F5F7FA'  // 高级冷灰背景
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;500;700;900&display=swap');
+        body { font-family: 'Inter', 'PingFang SC', sans-serif; background-color: #F5F7FA; color: #111827; }
+        
+        /* 隐藏原生滚动条 */
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+
+        /* 页面级淡入上浮动画 */
+        .page-content { display: none; }
+        .page-content.active { display: block; animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes fadeUp { 
+            from { opacity: 0; transform: translateY(20px); filter: blur(4px); } 
+            to { opacity: 1; transform: translateY(0); filter: blur(0); }     
+        }
+
+        /* 卡片基础高级悬浮交互 */
+        .stage-card { transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+        .stage-card:hover { transform: translateY(-8px); shadow: 0 20px 40px rgba(0,0,0,0.06); }
+        .nav-link { transition: all 0.3s ease; }
+        .nav-link.active { background-color: #231F20; color: white; box-shadow: 0 10px 25px -5px rgba(35, 31, 32, 0.3); }
+        .nav-link.active i { color: #00FFE5; }
+        .nav-link:hover:not(.active) { background-color: rgba(35, 31, 32, 0.05); color: #231F20; }
+
+        /* ==================== 居家核心图形特效动画 ==================== */
+        
+        /* 1. 胶囊内部装填动画 */
+        .pill-fill { transition: height 1.5s cubic-bezier(0.1, 0.8, 0.2, 1); }
+
+        /* 2. 水滴波纹流动动画 */
+        @keyframes waveMove {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-100px); } /* SVG 中定义的路径恰好每100px可无缝循环 */
+        }
+        .animate-wave { animation: waveMove 3s linear infinite; }
+
+        /* 3. 垂直地图路径发光特效 */
+        .path-glow { filter: drop-shadow(0 0 8px rgba(147, 51, 234, 0.5)); }
+        .dot-glow { filter: drop-shadow(0 0 10px #00FFE5); }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden text-gray-800 antialiased selection:bg-rehaCyan selection:text-rehaBlack">
+
+    <!-- ==================== 1. 侧边导航栏 (严格Logo) ==================== -->
+    <aside class="w-72 bg-white flex flex-col z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] relative shrink-0">
+        <!-- 严格还原 Logo -->
+        <div class="h-28 flex items-center justify-center border-b border-gray-100/50">
+            <div class="flex items-center gap-3">
+                <svg viewBox="0 0 54 44" width="48" height="40" class="shrink-0">
+                    <path d="M0 17L12 42H0V17Z" fill="#231F20"/>
+                    <path d="M54 17L42 42H54V17Z" fill="#231F20"/>
+                    <path d="M2 0H52L32 26V42H22V26L2 0Z" fill="#00FFE5"/>
+                </svg>
+                <span class="text-[34px] font-bold text-rehaBlack tracking-[-0.03em]" style="font-family: Arial, Helvetica, sans-serif;">Reha Bviz</span>
+            </div>
+        </div>
+
+        <nav class="flex-1 p-6 space-y-3 overflow-y-auto">
+            <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4 pl-2">System Functions</p>
+            <a href="javascript:void(0)" onclick="switchPage('dashboard', this)" class="nav-link flex items-center gap-4 px-5 py-4 text-gray-500 rounded-2xl">
+                <i class="fas fa-border-all w-5 text-lg"></i><span class="font-bold text-sm tracking-wide">1. 康复总览</span>
+            </a>
+            <a href="javascript:void(0)" onclick="switchPage('process', this)" class="nav-link flex items-center gap-4 px-5 py-4 text-gray-500 rounded-2xl">
+                <i class="fas fa-route w-5 text-lg"></i><span class="font-bold text-sm tracking-wide">2. 康复进程管理</span>
+            </a>
+            <a href="javascript:void(0)" onclick="switchPage('training', this)" class="nav-link flex items-center gap-4 px-5 py-4 text-gray-500 rounded-2xl">
+                <i class="fas fa-clipboard-list w-5 text-lg"></i><span class="font-bold text-sm tracking-wide">3. 训练记录与评估</span>
+            </a>
+            <!-- 默认进入 居家与回访 方便验收展示 -->
+            <a href="javascript:void(0)" onclick="switchPage('homecare', this)" class="nav-link active flex items-center gap-4 px-5 py-4 text-gray-500 rounded-2xl relative">
+                <i class="fas fa-house-chimney-medical w-5 text-lg"></i><span class="font-bold text-sm tracking-wide">4. 居家与回访</span>
+                <div class="absolute right-6 w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
+            </a>
+            <a href="javascript:void(0)" onclick="switchPage('ai', this)" class="nav-link flex items-center gap-4 px-5 py-4 text-gray-500 rounded-2xl">
+                <i class="fas fa-dna w-5 text-lg"></i><span class="font-bold text-sm tracking-wide">5. 智能交互中枢</span>
+            </a>
+        </nav>
+
+        <div class="p-8 mt-auto mx-4 mb-4 bg-gray-50 rounded-3xl flex items-center justify-between border border-gray-100 cursor-pointer hover:bg-gray-100 transition">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-rehaBlack flex items-center justify-center text-rehaCyan font-black text-lg shadow-md">W</div>
+                <div>
+                    <p class="text-sm font-black text-rehaBlack">Dr. Wang</p>
+                    <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">主治医师</p>
+                </div>
+            </div>
+            <i class="fas fa-chevron-right text-gray-300 text-xs"></i>
+        </div>
+    </aside>
+
+    <!-- ==================== 2. 主内容区 ==================== -->
+    <main class="flex-1 flex flex-col h-screen overflow-y-auto relative">
+        <!-- 空间发光背景 -->
+        <div class="fixed top-[-10%] right-[-5%] w-[800px] h-[800px] bg-gradient-to-br from-rehaCyan/10 to-transparent rounded-full blur-3xl -z-10 pointer-events-none"></div>
+
+        <!-- 顶部信息护航栏 -->
+        <header class="h-24 bg-white/70 backdrop-blur-xl border-b border-gray-100/50 flex items-center justify-between px-10 sticky top-0 z-50 transition-all">
+            <h1 id="current-title" class="text-[28px] font-black text-rehaBlack tracking-tight">居家与回访</h1>
+            
+            <div class="flex items-center gap-6">
+                <div class="bg-white border border-gray-100 shadow-sm px-5 py-2.5 rounded-full flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500"><i class="fas fa-user-injured"></i></div>
+                    <div>
+                        <p class="text-xs font-black text-gray-800">张建国 (男, 65岁)</p>
+                        <p class="text-[10px] text-gray-400 font-bold">慢性康复期 · 居家第 12 天</p>
+                    </div>
+                </div>
+                <!-- 预警灯 -->
+                <div class="bg-red-50 text-red-600 px-5 py-2.5 rounded-full flex items-center gap-2 border border-red-100 cursor-pointer font-bold">
+                    <span class="relative flex h-3 w-3">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                    </span>
+                    <span class="text-xs">设备预警提示</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="p-10 max-w-[1700px] w-full mx-auto pb-24">
+
+            <!-- ///////////////// 页面 4: 居家与回访 (动态图形化全新版) ///////////////// -->
+            <div id="page-homecare" class="page-content active">
+                
+                <div class="flex flex-col xl:flex-row gap-8">
+                    
+                    <!-- ====== 左侧主要内容流 ====== -->
+                    <div class="flex-[2] flex flex-col gap-8">
+                        
+                        <!-- Row 1: 胶囊占比 & 水滴波纹卡片 -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            
+                            <!-- 1. 胶囊：用药打卡率 -->
+                            <div class="stage-card bg-white p-8 rounded-[32px] shadow-[0_8px_30px_rgba(0,0,0,0.03)] border border-gray-100 h-[240px] flex items-center justify-between relative overflow-hidden group">
+                                <div class="z-10 bg-white/60 backdrop-blur-sm p-4 rounded-xl">
+                                    <p class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Medication Rate</p>
+                                    <div class="flex items-baseline gap-1">
+                                        <h3 class="text-6xl font-black text-emerald-500 tracking-tighter">98</h3><span class="text-xl font-bold text-gray-400">%</span>
+                                    </div>
+                                    <p class="text-xs font-black text-gray-800 mt-2">本周用药达标率 (抗凝药)</p>
+                                </div>
+                                <!-- CSS 精绘带占比胶囊 -->
+                                <div class="transform rotate-[20deg] group-hover:rotate-[25deg] transition-transform duration-500">
+                                    <div class="w-[80px] h-[180px] rounded-[50px] border-[4px] border-gray-200 bg-gray-50 relative overflow-hidden shadow-lg">
+                                        <!-- 玻璃反光特效 -->
+                                        <div class="absolute top-2 left-2 bottom-2 w-3 bg-white/60 blur-[2px] rounded-full z-20"></div>
+                                        <!-- 液体/药物填充，98% 高度 -->
+                                        <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-emerald-500 to-emerald-300 pill-fill z-10" style="height: 98%;">
+                                            <!-- 液面高光线 -->
+                                            <div class="absolute top-0 left-0 right-0 h-1.5 bg-emerald-100/60"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 2. 水滴：饮水量 -->
+                            <div class="stage-card bg-white p-8 rounded-[32px] shadow-[0_8px_30px_rgba(0,0,0,0.03)] border border-gray-100 h-[240px] flex items-center justify-between relative overflow-hidden group">
+                                <div class="z-20 bg-white/60 backdrop-blur-sm p-4 rounded-xl">
+                                    <p class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Hydration Level</p>
+                                    <div class="flex items-baseline gap-1">
+                                        <h3 class="text-6xl font-black text-blue-500 tracking-tighter">1.8</h3><span class="text-xl font-bold text-gray-400">/ 2.0L</span>
+                                    </div>
+                                    <p class="text-xs font-black text-gray-800 mt-2">今日饮水量占比 (防DVT)</p>
+                                </div>
+                                <!-- SVG 水滴遮罩与流体动画 -->
+                                <div class="relative w-[130px] h-[150px] mr-4 group-hover:scale-110 transition-transform duration-500">
+                                    <svg viewBox="0 0 100 120" class="w-full h-full drop-shadow-xl" preserveAspectRatio="xMidYMid meet">
+                                        <defs>
+                                            <!-- 定义水滴形状为遮罩 -->
+                                            <clipPath id="dropMask">
+                                                <path d="M50 10 C 50 10, 15 55, 15 85 C 15 105, 30 120, 50 120 C 70 120, 85 105, 85 85 C 85 55, 50 10, 50 10 Z" />
+                                            </clipPath>
+                                            <!-- 水体渐变色 -->
+                                            <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0%" stop-color="#60A5FA"/>
+                                                <stop offset="100%" stop-color="#1D4ED8"/>
+                                            </linearGradient>
+                                        </defs>
+                                        <!-- 水滴底色与边框描边 -->
+                                        <path d="M50 10 C 50 10, 15 55, 15 85 C 15 105, 30 120, 50 120 C 70 120, 85 105, 85 85 C 85 55, 50 10, 50 10 Z" fill="#EFF6FF" stroke="#93C5FD" stroke-width="2"/>
+                                        <!-- 水浪区域 (利用 y 值控制水位，1.8/2.0 即填充到底部往上很大一部分，波谷在 Y=35 左右) -->
+                                        <g clip-path="url(#dropMask)">
+                                            <g class="animate-wave">
+                                                <path d="M -100 35 Q -50 25 0 35 T 100 35 T 200 35 L 200 130 L -100 130 Z" fill="url(#waterGrad)" />
+                                            </g>
+                                            <g class="animate-wave" style="animation-duration: 4s; opacity: 0.5;">
+                                                <path d="M -100 38 Q -50 45 0 38 T 100 38 T 200 38 L 200 130 L -100 130 Z" fill="#93C5FD" />
+                                            </g>
+                                        </g>
+                                        <!-- 高级反光点缀 -->
+                                        <path d="M 25 75 C 25 85, 30 100, 45 110" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" opacity="0.6" filter="blur(0.5px)"/>
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Row 2: 家庭环境适应性评估 -->
+                        <div class="bg-white p-8 rounded-[32px] border border-gray-100 shadow-[0_8px_30px_rgba(0,0,0,0.02)]">
+                            <h3 class="text-xl font-black text-gray-800 mb-6 flex items-center gap-2"><i class="fas fa-couch text-orange-400"></i> 家庭环境适应性检测报告</h3>
+                            <div class="space-y-4">
+                                <!-- 正常状态项 -->
+                                <div class="p-5 bg-green-50/50 rounded-2xl border border-green-100 flex gap-4 transition hover:bg-green-50">
+                                    <div class="w-12 h-12 bg-green-100 text-green-600 rounded-xl flex items-center justify-center shrink-0 text-xl"><i class="fas fa-shield-alt"></i></div>
+                                    <div>
+                                        <h4 class="text-base font-black text-gray-800">防跌倒硬设施核查通过</h4>
+                                        <p class="text-xs text-gray-500 mt-1.5 leading-relaxed">卫生间防滑垫、夜间带感应功能的起夜地灯、床边支撑护栏均依据卒中居家安全指南配置完毕。过去七天安全系数 100%。</p>
+                                    </div>
+                                </div>
+                                <!-- 预警状态项 (对应顶部红灯) -->
+                                <div class="p-5 bg-red-50/80 rounded-2xl border flex gap-4 relative overflow-hidden border-red-200">
+                                    <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-500"></div>
+                                    <div class="w-12 h-12 bg-red-100 text-red-600 rounded-xl flex items-center justify-center shrink-0 text-xl animate-pulse"><i class="fas fa-exclamation-triangle"></i></div>
+                                    <div>
+                                        <h4 class="text-base font-black text-red-800">可穿戴设备跌倒预警触发</h4>
+                                        <p class="text-xs text-red-600 mt-1.5 leading-relaxed opacity-90"><span class="font-bold bg-white/50 px-1 rounded">2024-10-23 14:30</span> 发生陀螺仪轻度体位失衡数据上传警报。社区已电话确认未受实质伤害，建议重新调校四脚手杖高度。</p>
+                                    </div>
+                                    <button class="absolute top-5 right-5 text-xs text-red-600 border border-red-300 bg-white px-3 py-1 rounded font-bold hover:bg-red-50 transition">标记已处理</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Row 3: 卒中区域救援网络 -->
+                        <div class="bg-rehaBlack p-8 rounded-[32px] shadow-[0_20px_50px_rgba(35,31,32,0.3)] text-white relative overflow-hidden flex flex-col justify-between border-t border-gray-700 h-[280px]">
+                            <!-- 装饰背景 -->
+                            <i class="fas fa-hurricane absolute right-0 bottom-[-20%] text-9xl text-rehaCyan/10 transform rotate-45"></i>
+                            
+                            <div class="relative z-10 flex flex-col h-full">
+                                <h3 class="text-xl font-black text-white mb-6 flex items-center gap-3">
+                                    <div class="w-8 h-8 rounded-full bg-rehaCyan font-black text-rehaBlack flex items-center justify-center text-sm"><i class="fas fa-broadcast-tower"></i></div>
+                                    卒中区域救援紧急响应网络 (SOS)
+                                </h3>
+                                
+                                <div class="grid grid-cols-2 gap-6 flex-1">
+                                    <div class="bg-white/5 backdrop-blur-sm p-5 rounded-2xl border border-white/10 hover:bg-white/10 transition cursor-pointer flex flex-col justify-center">
+                                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Nearest Stroke Center GPS</p>
+                                        <p class="text-lg font-black tracking-wide text-rehaCyan">市第一高级卒中中心</p>
+                                        <p class="text-xs text-gray-300 mt-1 flex items-center gap-1"><i class="fas fa-location-arrow text-[#00FFE5]"></i> 距地理位置 3.2km | 点击开启一键导航</p>
+                                    </div>
+                                    
+                                    <button class="group py-5 bg-red-600 hover:bg-red-500 rounded-2xl font-black text-xl flex flex-col items-center justify-center shadow-[0_10px_30px_rgba(220,38,38,0.4)] transition-all h-full">
+                                        <div class="flex items-center gap-3">
+                                            <i class="fas fa-truck-medical text-3xl group-hover:animate-bounce"></i>
+                                            <span class="text-2xl tracking-wide">呼叫 120 急救</span>
+                                        </div>
+                                        <span class="text-[10px] bg-black/20 px-3 py-1 rounded-full mt-2 font-bold tracking-widest">BE-FAST 高优绿色通道</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- ====== 右侧侧边流：竖排全尺寸动态地图 (巨幕视觉轴) ====== -->
+                    <div class="flex-[1] bg-white rounded-[32px] shadow-[0_8px_30px_rgba(0,0,0,0.03)] border border-gray-100 p-8 min-h-[600px] flex flex-col relative overflow-hidden group">
+                        
+                        <!-- Header -->
+                        <div class="z-10 bg-white/80 p-2 border-b border-gray-100/50 mb-4 backdrop-blur-md">
+                            <h3 class="text-2xl font-black text-gray-800">远程回访时间轴</h3>
+                            <p class="text-[10px] font-bold text-purple-500 uppercase tracking-widest mt-1">Tele-visit Dynamic Path</p>
+                        </div>
+                        
+                        <!-- 动态追踪图例 -->
+                        <div class="z-10 flex items-center justify-between text-xs px-2 mb-6 font-bold text-gray-500 bg-purple-50 p-2 rounded-xl">
+                            <span><span class="inline-block w-2 h-2 rounded-full bg-purple-500 mr-1"></span>已完成</span>
+                            <span><span class="inline-block w-2 h-2 rounded-full bg-rehaCyan mr-1 shadow-[0_0_8px_#00FFE5]"></span>当前追踪点</span>
+                        </div>
+
+                        <!-- 真正 SVG 动态轨迹容器 -->
+                        <!-- 使用 preserveAspectRatio="xMidYMid meet" 让它完美撑满剩余高宽 -->
+                        <div class="flex-1 relative w-full h-full -ml-2">
+                            <!-- 坐标轴设计让它自适应纵向高度 -->
+                            <svg viewBox="0 0 200 600" class="absolute inset-0 w-full h-full">
+                                <!-- 定义特效滤镜 -->
+                                <defs>
+                                    <filter id="glow">
+                                        <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                                        <feMerge>
+                                            <feMergeNode in="coloredBlur"/>
+                                            <feMergeNode in="SourceGraphic"/>
+                                        </feMerge>
+                                    </filter>
+                                </defs>
+
+                                <!-- 背景导轨路线 (虚线) -->
+                                <path id="routePath" d="M 50 20 C 120 120, -20 250, 50 380 C 120 480, -20 540, 50 580" fill="none" class="path-glow" stroke="#9333EA" stroke-width="4" stroke-dasharray="10 8" stroke-linecap="round" opacity="0.6"/>
+
+                                <!-- 路径跑动光标点：通过 animateMotion 绑定在上述 Path 上 -->
+                                <circle cx="0" cy="0" r="8" fill="#00FFE5" filter="url(#glow)">
+                                    <animateMotion dur="6s" repeatCount="indefinite">
+                                        <!-- 指定运动路径基于上面的导轨 -->
+                                        <mpath href="#routePath" />
+                                    </animateMotion>
+                                </circle>
+
+                                <!-- 固定时间节点指示标圈与连线 -->
+                                <!-- 节点 1 (Top) -->
+                                <circle cx="50" cy="20" r="6" fill="#9333EA" stroke="white" stroke-width="3"/>
+                                <line x1="60" y1="20" x2="100" y2="20" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="4"/>
+                                <text x="110" y="24" class="text-[12px] font-black fill-gray-800" font-family="Inter">Day 1 入组初访</text>
+                                <text x="110" y="38" class="text-[10px] font-bold fill-gray-400" font-family="Inter">GCS 与环境定基</text>
+
+                                <!-- 节点 2 (Mid) -->
+                                <circle cx="50" cy="220" r="6" fill="#9333EA" stroke="white" stroke-width="3"/>
+                                <line x1="60" y1="220" x2="130" y2="220" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="4"/>
+                                <text x="140" y="224" class="text-[12px] font-black fill-gray-800" font-family="Inter">Day 7 线上复查</text>
+                                <text x="140" y="238" class="text-[10px] font-bold fill-gray-400" font-family="Inter">视频肌力测定</text>
+
+                                <!-- 节点 3 (Bottom) -->
+                                <circle cx="34" cy="406" r="6" fill="#9333EA" stroke="white" stroke-width="3"/>
+                                <line x1="42" y1="406" x2="100" y2="406" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="4"/>
+                                <text x="110" y="410" class="text-[12px] font-black fill-gray-800" font-family="Inter">昨日 突发告警</text>
+                                <text x="110" y="424" class="text-[10px] font-bold fill-red-500" font-family="Inter">跌倒预警触发回访</text>
+
+                                <!-- 待解锁节点 -->
+                                <circle cx="50" cy="580" r="6" fill="#D1D5DB" stroke="white" stroke-width="3"/>
+                                <text x="80" y="584" class="text-[12px] font-black fill-gray-400" font-family="Inter">1月期 总评估</text>
+                            </svg>
+                        </div>
+
+                    </div>
+                    <!-- 动态高颜竖版侧边结构 结束 -->
+
+                </div>
+            </div>
+
+            <!-- 其他占位页面 (为演示导航完整性予以保留) -->
+            <div id="page-dashboard" class="page-content py-32 text-center text-gray-300 font-black text-4xl uppercase tracking-widest"><i class="fas fa-tools mb-4 text-6xl"></i><br>Dashboard Coming Soon</div>
+            <div id="page-process" class="page-content py-32 text-center text-gray-300 font-black text-4xl uppercase tracking-widest"><i class="fas fa-route mb-4 text-6xl"></i><br>Process Map See Previous Code</div>
+            <div id="page-training" class="page-content py-32 text-center text-gray-300 font-black text-4xl uppercase tracking-widest"><i class="fas fa-video mb-4 text-6xl"></i><br>Training Records Coming Soon</div>
+            <div id="page-ai" class="page-content py-32 text-center text-gray-300 font-black text-4xl uppercase tracking-widest"><i class="fas fa-brain mb-4 text-6xl"></i><br>AI Interaction Coming Soon</div>
+
+        </div>
+    </main>
+
+    <!-- ==================== 脚本切换控制 ==================== -->
+    <script>
+        // 导航切换逻辑
+        function switchPage(pageId, element) {
+            // UI样式切换
+            document.querySelectorAll('.nav-link').forEach(nav => nav.classList.remove('active'));
+            element.classList.add('active');
+
+            // 页面内容切换与动画重置
+            document.querySelectorAll('.page-content').forEach(page => page.classList.remove('active'));
+            const targetPage = document.getElementById('page-' + pageId);
+            if(targetPage) {
+                targetPage.classList.remove('active');
+                void targetPage.offsetWidth; // 触发 reflow 重置动画
+                targetPage.classList.add('active');
+            }
+
+            // 更新应用 Header 标题
+            const titles = {
+                'dashboard': '1. 康复总览',
+                'process': '2. 康复进程管理',
+                'training': '3. 训练记录与评估',
+                'homecare': '4. 居家与回访',
+                'ai': '5. 智能交互中枢'
+            };
+            document.getElementById('current-title').innerText = titles[pageId].split('. ')[1];
+        }
+    </script>
+</body>
+</html>
